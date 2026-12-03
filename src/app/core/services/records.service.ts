@@ -230,18 +230,25 @@ export class RecordsService {
 
     // 2. Serverless dynamic endpoint (Vercel API or Netlify function)
     const fetchBackend$ = this.http.get<{ success?: boolean; data?: RecordsDatabase }>(apiUrl).pipe(
-      map(res => (res && res.data) ? res.data : (res as unknown as RecordsDatabase)),
+      map(res => ({
+        available: true,
+        data: (res && res.data) ? res.data : (res as unknown as RecordsDatabase)
+      })),
       catchError(() => {
         return this.http.get<{ success?: boolean; data?: RecordsDatabase }>(fnUrl).pipe(
-          map(res => (res && res.data) ? res.data : (res as unknown as RecordsDatabase)),
-          catchError(() => of({} as RecordsDatabase))
+          map(res => ({
+            available: true,
+            data: (res && res.data) ? res.data : (res as unknown as RecordsDatabase)
+          })),
+          catchError(() => of({ available: false, data: {} as RecordsDatabase }))
         );
       })
     );
 
-    return forkJoin({ staticData: fetchStatic$, backendData: fetchBackend$ }).pipe(
-      tap(({ staticData, backendData }) => {
-        const currentDb = { ...this.records() };
+    return forkJoin({ staticData: fetchStatic$, backendResult: fetchBackend$ }).pipe(
+      tap(({ staticData, backendResult }) => {
+        // When MongoDB/backend responds, treat it as the source of truth so deleted DB records are cleared from cache.
+        const currentDb: RecordsDatabase = backendResult.available ? {} : { ...this.records() };
         if (currentDb['Alex Johnson']) {
           delete currentDb['Alex Johnson'];
         }
@@ -272,7 +279,7 @@ export class RecordsService {
         };
 
         mergeSource(staticData);
-        mergeSource(backendData);
+        mergeSource(backendResult.data);
 
         this.records.set(currentDb);
         this.saveToLocalCache(currentDb);
