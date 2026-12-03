@@ -663,25 +663,35 @@ export class MpiPdfGeneratorService {
   }
 
   private splitIntoLines(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
-    const words = text.split(' ');
+    const paragraphs = (text || '').replace(/\r\n/g, '\n').replace(/\t/g, '  ').split('\n');
     const lines: string[] = [];
-    let currentLine: string | null = null;
 
-    for (const word of words) {
-      const testLine: string = currentLine !== null ? `${currentLine} ${word}` : word;
-      const width = font.widthOfTextAtSize(testLine, fontSize);
-      if (width <= maxWidth) {
-        currentLine = testLine;
-      } else {
-        if (currentLine !== null) {
-          lines.push(currentLine);
+    for (const para of paragraphs) {
+      if (para.length === 0) {
+        lines.push('');
+        continue;
+      }
+
+      const words = para.split(' ');
+      let currentLine: string | null = null;
+
+      for (const word of words) {
+        const testLine: string = currentLine !== null ? `${currentLine} ${word}` : word;
+        const width = font.widthOfTextAtSize(testLine, fontSize);
+        if (width <= maxWidth) {
+          currentLine = testLine;
+        } else {
+          if (currentLine !== null) {
+            lines.push(currentLine);
+          }
+          currentLine = word;
         }
-        currentLine = word;
+      }
+      if (currentLine !== null) {
+        lines.push(currentLine);
       }
     }
-    if (currentLine !== null) {
-      lines.push(currentLine);
-    }
+
     return lines.length > 0 ? lines : [''];
   }
 

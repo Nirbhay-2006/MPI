@@ -131,6 +131,9 @@ describe('App', () => {
     // Required inputs for new sheet structure must exist
     expect(compiled.querySelector('#employeeName')).not.toBeNull();
     expect(compiled.querySelector('#monthYear')).not.toBeNull();
+    expect(compiled.querySelector('#seniorId')).not.toBeNull();
+    expect(compiled.querySelector('#seniorId')?.tagName).toBe('SELECT');
+    expect((compiled.querySelector('#seniorId') as HTMLSelectElement)?.multiple).toBe(false);
     expect(compiled.querySelector('#points')).not.toBeNull();
     expect(compiled.querySelector('#extraCurricularActivity')).not.toBeNull();
     // Email inputs removed from UI per user request
@@ -189,14 +192,27 @@ describe('App', () => {
     expect(toast).toBeDefined();
   });
 
-  it('should support switching to HR tab and have separate TOTP keys for TL and HR', () => {
+  it('should require selecting a Senior Name before submitting sheet', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    app.employeeName.set('Test User');
+    app.points.set('1. Task A');
+    app.extraCurricularActivity.set('Mentoring');
+    app.selectedSeniorId.set('');
+
+    app.onSubmitSheetForReview();
+
+    expect(app.isSubmitting()).toBe(false);
+    const toast = app.toasts().find(t => t.message.includes('Senior Name'));
+    expect(toast).toBeDefined();
+  });
+
+  it('should enforce role-based access for HR vs Review tabs', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
 
-    // Separate TOTP keys
-    expect(app.totpSecretKey).toBe('MPSR2236TLREVKEY');
-    expect(app.hrTotpSecretKey).toBe('MPIHR22367REVKEY');
-    expect(app.totpSecretKey).not.toBe(app.hrTotpSecretKey);
+    expect(app.canAccessReviewWorkspace()).toBe(false);
+    expect(app.canAccessHrWorkspace()).toBe(false);
 
     // Switch to HR tab
     app.setTab('hr');

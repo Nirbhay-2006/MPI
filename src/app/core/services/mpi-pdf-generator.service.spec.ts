@@ -82,11 +82,14 @@ describe('MpiPdfGeneratorService', () => {
     expect(blob.size).toBeGreaterThan(1000);
   });
 
-  it('should preserve blank lines and spaces in points when generating PDF', async () => {
+  it('should preserve blank lines and spaces in points and handle newlines in review/extra fields', async () => {
     const req: MPISheetRequest = {
       employeeName: 'Eve Spacer',
       date: '2026-11-01',
-      points: 'First   point\n\nSecond point\n\n\nThird point'
+      points: 'ThinkBridge (TB) :\n\nFirst   point\nSecond point\n\n3Pillar (3PG) :\n\nThird point',
+      extraCurricularActivity: 'Line one\nLine two',
+      seniorReview: 'Good work\nKeep it up',
+      hrReview: 'Approved\nWell done'
     };
 
     const bytes = await service.generatePdfBytes(req);

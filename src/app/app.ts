@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { MpiService } from './core/services/mpi.service';
 import { RecordsService } from './core/services/records.service';
-import { MPISheetRequest, SheetRecord, ToastMessage } from './core/models/mpi.models';
+import { MPISheetRequest, SeniorAccount, SheetRecord, ToastMessage } from './core/models/mpi.models';
 
 @Component({
   selector: 'app-root',
@@ -27,6 +27,7 @@ export class App implements OnDestroy {
   readonly projectName = signal<string>('');
   readonly employeeName = signal<string>('');
   readonly seniorName = signal<string>('');
+  readonly selectedSeniorId = signal<string>('');
   readonly monthYear = signal<string>(this.getDefaultMonthYear());
   readonly date = signal<string>(this.getInitialDate());
   readonly seniorReview = signal<string>('');
@@ -62,6 +63,7 @@ export class App implements OnDestroy {
   // --- Team Lead Review Workspace Signals ---
   readonly reviewSearchTerm = signal<string>('');
   readonly reviewMonthFilter = signal<string>('ALL');
+  readonly reviewSeniorFilter = signal<string>('ALL');
   readonly reviewStatusFilter = signal<'ALL' | 'Pending' | 'TL_Reviewed' | 'Reviewed'>('ALL');
   readonly selectedRecord = signal<SheetRecord | null>(null);
 
@@ -72,17 +74,28 @@ export class App implements OnDestroy {
   readonly reviewEditingHrRating = signal<number | null>(null);
   readonly reviewEditingStatus = signal<'Pending' | 'TL_Reviewed' | 'Reviewed'>('TL_Reviewed');
 
-  // --- Team Lead TOTP Verification Signals ---
-  readonly isReviewUnlocked = signal<boolean>(false);
-  readonly totpCode = signal<string>('');
-  readonly isVerifyingTotp = signal<boolean>(false);
-  readonly totpErrorMessage = signal<string | null>(null);
-  readonly showTotpSetupGuide = signal<boolean>(false);
-  readonly totpSecretKey = 'MPSR2236TLREVKEY';
+  // --- Role-Based Authentication Signals ---
+  readonly currentUser = this.recordsService.currentUser;
+  readonly activeSeniors = this.recordsService.activeSeniors;
+  readonly allSeniors = this.recordsService.allSeniors;
+  readonly isAuthenticated = computed(() => !!this.currentUser());
+  readonly isHrRole = computed(() => this.currentUser()?.role === 'HR');
+  readonly isSeniorTeamLeadRole = computed(() => this.currentUser()?.role === 'SENIOR_TEAM_LEAD');
+  readonly isRegularSeniorRole = computed(() => this.currentUser()?.role === 'REGULAR_SENIOR');
+  readonly canAccessReviewWorkspace = computed(() => !!this.currentUser());
+  readonly canAccessHrWorkspace = computed(() => this.currentUser()?.role === 'HR');
+  readonly isReviewUnlocked = this.canAccessReviewWorkspace;
+  readonly isHrUnlocked = this.canAccessHrWorkspace;
+
+  readonly loginEmail = signal<string>('');
+  readonly loginPassword = signal<string>('');
+  readonly isLoggingIn = signal<boolean>(false);
+  readonly loginErrorMessage = signal<string | null>(null);
 
   // --- HR Review Workspace Signals ---
   readonly hrSearchTerm = signal<string>('');
   readonly hrMonthFilter = signal<string>('ALL');
+  readonly hrSeniorFilter = signal<string>('ALL');
   readonly hrStatusFilter = signal<'ALL' | 'TL_Reviewed' | 'Pending' | 'Reviewed'>('ALL');
   readonly selectedHrRecord = signal<SheetRecord | null>(null);
 
@@ -91,25 +104,30 @@ export class App implements OnDestroy {
   readonly hrEditingRating = signal<number | null>(null);
   readonly hrEditingStatus = signal<'TL_Reviewed' | 'Reviewed'>('Reviewed');
 
-  // --- HR TOTP Verification Signals ---
-  readonly isHrUnlocked = signal<boolean>(false);
-  readonly hrTotpCode = signal<string>('');
-  readonly isVerifyingHrTotp = signal<boolean>(false);
-  readonly hrTotpErrorMessage = signal<string | null>(null);
-  readonly showHrTotpSetupGuide = signal<boolean>(false);
-  readonly hrTotpSecretKey = 'MPIHR22367REVKEY';
+  // --- HR Senior Account Management Signals ---
+  readonly showSeniorManagement = signal<boolean>(true);
+  readonly newSeniorName = signal<string>('');
+  readonly newSeniorEmail = signal<string>('');
+  readonly newSeniorPassword = signal<string>('');
+  readonly newSeniorConfirmPassword = signal<string>('');
+  readonly isCreatingSenior = signal<boolean>(false);
+  readonly seniorMgmtError = signal<string | null>(null);
+
+  readonly editingSenior = signal<SeniorAccount | null>(null);
+  readonly editSeniorName = signal<string>('');
+  readonly editSeniorEmail = signal<string>('');
+  readonly isUpdatingSenior = signal<boolean>(false);
+
+  readonly resettingSenior = signal<SeniorAccount | null>(null);
+  readonly resetPasswordValue = signal<string>('');
+  readonly resetConfirmPasswordValue = signal<string>('');
+  readonly isResettingPassword = signal<boolean>(false);
 
   constructor() {
     this.subject.set(this.getComputedSubject());
 
-    // Restore saved session authentication if available
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      if (window.sessionStorage.getItem('mpi_review_unlocked') === 'true') {
-        this.isReviewUnlocked.set(true);
-      }
-      if (window.sessionStorage.getItem('mpi_hr_unlocked') === 'true') {
-        this.isHrUnlocked.set(true);
-      }
+    if (this.currentUser()?.role === 'HR' || this.currentUser()?.role === 'SENIOR_TEAM_LEAD') {
+      this.recordsService.fetchAllSeniors().subscribe();
     }
 
     // Check initial URL route (/review or /hr or #/review or #/hr)
@@ -233,9 +251,84 @@ export class App implements OnDestroy {
     return `MPI_${name}_${period}.pdf`;
   });
 
-  // --- Computed Values for Team Lead Review Workspace ---
+  // --- Computed Values for Team Lead / HR Workspaces ---
   readonly recordsList = computed(() => {
-    return this.recordsService.getAllRecordsFlat();
+    const all = this.recordsService.getAllRecordsFlat();
+    const user = this.currentUser();
+    if (!user) return [];
+    if (user.role === 'REGULAR_SENIOR') {
+      return all.filter(r => !!user.seniorId && r.seniorId === user.seniorId);
+    }
+    return all;
+  });
+
+  readonly selectedSeniorName = computed(() => {
+    const id = this.selectedSeniorId().trim();
+    if (!id) return '';
+    return this.activeSeniors().find(s => s.seniorId === id)?.name || '';
+  });
+
+  readonly seniorFilterOptions = computed(() => {
+    const map = new Map<string, string>();
+    for (const s of this.activeSeniors()) {
+      if (s.seniorId && s.name) map.set(s.seniorId, s.name);
+    }
+    for (const s of this.allSeniors()) {
+      if (s.seniorId && s.name) map.set(s.seniorId, s.name);
+    }
+    for (const r of this.recordsList()) {
+      if (r.seniorId && !map.has(r.seniorId)) {
+        map.set(r.seniorId, r.seniorName || r.seniorId);
+      }
+    }
+    return Array.from(map.entries())
+      .map(([seniorId, name]) => ({ seniorId, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+  readonly seniorWiseStats = computed(() => {
+    const user = this.currentUser();
+    if (!user || user.role === 'REGULAR_SENIOR') return [];
+    const statsMap = new Map<string, { seniorId: string; seniorName: string; total: number; pending: number; tlReviewed: number; reviewed: number }>();
+
+    for (const s of this.activeSeniors()) {
+      if (s.seniorId) {
+        statsMap.set(s.seniorId, {
+          seniorId: s.seniorId,
+          seniorName: s.name,
+          total: 0,
+          pending: 0,
+          tlReviewed: 0,
+          reviewed: 0
+        });
+      }
+    }
+
+    for (const s of this.allSeniors()) {
+      statsMap.set(s.seniorId, {
+        seniorId: s.seniorId,
+        seniorName: s.name,
+        total: 0,
+        pending: 0,
+        tlReviewed: 0,
+        reviewed: 0
+      });
+    }
+
+    for (const r of this.recordsList()) {
+      const key = r.seniorId || 'UNASSIGNED';
+      const label = r.seniorName || (r.seniorId ? r.seniorId : 'Unassigned (Legacy)');
+      if (!statsMap.has(key)) {
+        statsMap.set(key, { seniorId: key, seniorName: label, total: 0, pending: 0, tlReviewed: 0, reviewed: 0 });
+      }
+      const entry = statsMap.get(key)!;
+      entry.total++;
+      if (r.status === 'Reviewed') entry.reviewed++;
+      else if (r.status === 'TL_Reviewed') entry.tlReviewed++;
+      else entry.pending++;
+    }
+
+    return Array.from(statsMap.values()).filter(s => s.total > 0 || s.seniorId !== 'UNASSIGNED');
   });
 
   readonly availableMonths = computed(() => {
@@ -260,7 +353,6 @@ export class App implements OnDestroy {
   });
 
   readonly pendingHrReviewCount = computed(() => {
-    // Records ready for HR review: either status is TL_Reviewed, or has TL rating and not yet finalized
     return this.recordsList().filter(r => r.status === 'TL_Reviewed' || (!!r.teamLeadRating && r.status !== 'Reviewed')).length;
   });
 
@@ -268,13 +360,19 @@ export class App implements OnDestroy {
     const all = this.recordsList();
     const search = this.reviewSearchTerm().trim().toLowerCase();
     const month = this.reviewMonthFilter();
+    const senior = this.reviewSeniorFilter();
     const status = this.reviewStatusFilter();
 
     return all.filter(r => {
-      const matchSearch = !search || r.employeeName.toLowerCase().includes(search) || r.points.toLowerCase().includes(search);
+      const matchSearch =
+        !search ||
+        r.employeeName.toLowerCase().includes(search) ||
+        (r.seniorName || '').toLowerCase().includes(search) ||
+        r.points.toLowerCase().includes(search);
       const matchMonth = month === 'ALL' || r.monthYear === month;
+      const matchSenior = senior === 'ALL' || r.seniorId === senior;
       const matchStatus = status === 'ALL' || r.status === status;
-      return matchSearch && matchMonth && matchStatus;
+      return matchSearch && matchMonth && matchSenior && matchStatus;
     });
   });
 
@@ -282,13 +380,19 @@ export class App implements OnDestroy {
     const all = this.recordsList();
     const search = this.hrSearchTerm().trim().toLowerCase();
     const month = this.hrMonthFilter();
+    const senior = this.hrSeniorFilter();
     const status = this.hrStatusFilter();
 
     return all.filter(r => {
-      const matchSearch = !search || r.employeeName.toLowerCase().includes(search) || r.points.toLowerCase().includes(search);
+      const matchSearch =
+        !search ||
+        r.employeeName.toLowerCase().includes(search) ||
+        (r.seniorName || '').toLowerCase().includes(search) ||
+        r.points.toLowerCase().includes(search);
       const matchMonth = month === 'ALL' || r.monthYear === month;
+      const matchSenior = senior === 'ALL' || r.seniorId === senior;
       const matchStatus = status === 'ALL' || r.status === status;
-      return matchSearch && matchMonth && matchStatus;
+      return matchSearch && matchMonth && matchSenior && matchStatus;
     });
   });
 
@@ -301,11 +405,18 @@ export class App implements OnDestroy {
         window.history.pushState(null, '', targetUrl);
       }
     }
-    if (tab === 'review' && this.isReviewUnlocked()) {
-      this.recordsService.refreshRecords().subscribe();
+    if (tab === 'generator') {
+      this.recordsService.fetchActiveSeniors().subscribe();
     }
-    if (tab === 'hr' && this.isHrUnlocked()) {
+    if (tab === 'review' && this.canAccessReviewWorkspace()) {
       this.recordsService.refreshRecords().subscribe();
+      if (this.isHrRole() || this.isSeniorTeamLeadRole()) {
+        this.recordsService.fetchAllSeniors().subscribe();
+      }
+    }
+    if (tab === 'hr' && this.canAccessHrWorkspace()) {
+      this.recordsService.refreshRecords().subscribe();
+      this.recordsService.fetchAllSeniors().subscribe();
     }
   }
 
@@ -411,12 +522,19 @@ export class App implements OnDestroy {
       this.addToast('error', 'Limit Reached', 'Extraordinary points exceed the limit (max 100 words). Please shorten it.');
       return;
     }
+    const seniorId = this.selectedSeniorId().trim();
+    if (!seniorId) {
+      this.addToast('error', 'Validation Error', 'Please select a Senior Name before submitting.');
+      return;
+    }
 
     this.isSubmitting.set(true);
 
     const record: SheetRecord = {
       employeeName: empName,
       monthYear: this.currentMonthYearDisplay(),
+      seniorId,
+      seniorName: this.selectedSeniorName(),
       points: pts,
       extraCurricularActivity: this.extraCurricularActivity().trim(),
       teamLeadReview: this.seniorReview().trim(),
@@ -427,7 +545,7 @@ export class App implements OnDestroy {
       updatedAt: new Date().toISOString()
     };
 
-    this.recordsService.saveRecord(record).subscribe({
+    this.recordsService.submitSheet(record).subscribe({
       next: () => {
         this.isSubmitting.set(false);
         this.resetFormFields();
@@ -545,124 +663,197 @@ export class App implements OnDestroy {
     });
   }
 
-  // --- HR TOTP Authentication Actions ---
-  onVerifyHrTotp(): void {
-    const code = this.hrTotpCode().trim().replace(/\D/g, '');
-    if (code.length !== 6) {
-      this.hrTotpErrorMessage.set('Please enter the full 6-digit HR code from your authenticator app.');
+  // --- Role-Based Authentication Actions ---
+  onLogin(): void {
+    const email = this.loginEmail().trim();
+    const password = this.loginPassword();
+
+    if (!email || !password) {
+      this.loginErrorMessage.set('Please enter both Username / Email and Password.');
       return;
     }
 
-    this.isVerifyingHrTotp.set(true);
-    this.hrTotpErrorMessage.set(null);
+    this.isLoggingIn.set(true);
+    this.loginErrorMessage.set(null);
 
-    this.recordsService.verifyTotp(code, 'hr').subscribe({
+    this.recordsService.login(email, password).subscribe({
       next: (res) => {
-        this.isVerifyingHrTotp.set(false);
-        if (res.success) {
-          this.isHrUnlocked.set(true);
-          if (typeof window !== 'undefined' && window.sessionStorage) {
-            window.sessionStorage.setItem('mpi_hr_unlocked', 'true');
-          }
-          this.hrTotpCode.set('');
-          this.addToast('success', 'Access Granted', 'HR Performance Portal Unlocked.');
+        this.isLoggingIn.set(false);
+        if (res.success && res.user) {
+          this.loginEmail.set('');
+          this.loginPassword.set('');
+          this.loginErrorMessage.set(null);
+          this.addToast('success', 'Signed In', `Welcome, ${res.user.name}`);
           this.recordsService.refreshRecords().subscribe();
+          if (res.user.role === 'HR' || res.user.role === 'SENIOR_TEAM_LEAD') {
+            this.recordsService.fetchAllSeniors().subscribe();
+          }
+          if (res.user.role === 'HR' && this.activeTab() !== 'review') {
+            this.setTab('hr');
+          }
         } else {
-          this.hrTotpErrorMessage.set(res.error || 'Invalid 6-digit HR code. Please verify against your Authenticator app.');
-          this.addToast('error', 'Authentication Failed', this.hrTotpErrorMessage()!);
+          this.loginErrorMessage.set(res.error || 'Invalid username/email or password.');
+          this.addToast('error', 'Authentication Failed', this.loginErrorMessage()!);
         }
       },
       error: (err: Error) => {
-        this.isVerifyingHrTotp.set(false);
-        this.hrTotpErrorMessage.set(err.message || 'Verification failed. Please try again.');
+        this.isLoggingIn.set(false);
+        this.loginErrorMessage.set(err.message || 'Login failed. Please try again.');
       }
     });
   }
 
-  lockHrWorkspace(): void {
-    this.isHrUnlocked.set(false);
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem('mpi_hr_unlocked');
+  logout(): void {
+    this.recordsService.logout();
+    this.selectedRecord.set(null);
+    this.selectedHrRecord.set(null);
+    this.reviewSeniorFilter.set('ALL');
+    this.hrSeniorFilter.set('ALL');
+    this.loginEmail.set('');
+    this.loginPassword.set('');
+    this.loginErrorMessage.set(null);
+    this.addToast('info', 'Logged Out', 'Your session has been securely ended.');
+  }
+
+  // --- HR Senior Account Management Actions ---
+  toggleSeniorManagement(): void {
+    this.showSeniorManagement.update(v => !v);
+  }
+
+  onCreateSenior(): void {
+    if (!this.isHrRole()) return;
+    const name = this.newSeniorName().trim();
+    const email = this.newSeniorEmail().trim();
+    const password = this.newSeniorPassword();
+    const confirmPassword = this.newSeniorConfirmPassword();
+
+    this.seniorMgmtError.set(null);
+    if (!name || !email || !password || !confirmPassword) {
+      this.seniorMgmtError.set('All senior account fields are required.');
+      return;
     }
-    this.hrTotpCode.set('');
-    this.hrTotpErrorMessage.set(null);
-    this.addToast('info', 'Workspace Locked', 'HR Review Workspace has been secured.');
-  }
-
-  toggleHrTotpSetupGuide(): void {
-    this.showHrTotpSetupGuide.update(v => !v);
-  }
-
-  copyHrTotpSecret(): void {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(this.hrTotpSecretKey).then(() => {
-        this.addToast('success', 'Copied!', 'HR Secret key copied to clipboard.');
-      }).catch(() => {
-        this.addToast('info', 'HR Secret Key', this.hrTotpSecretKey);
-      });
-    } else {
-      this.addToast('info', 'HR Secret Key', this.hrTotpSecretKey);
+    if (!this.isValidEmail(email)) {
+      this.seniorMgmtError.set('Please enter a valid email address (any provider or custom domain).');
+      return;
     }
-  }
-
-  // --- TOTP Authentication Actions ---
-  onVerifyTotp(): void {
-    const code = this.totpCode().trim().replace(/\D/g, '');
-    if (code.length !== 6) {
-      this.totpErrorMessage.set('Please enter the full 6-digit code from your authenticator app.');
+    if (password.length < 6) {
+      this.seniorMgmtError.set('Password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      this.seniorMgmtError.set('Password and Confirm Password do not match.');
       return;
     }
 
-    this.isVerifyingTotp.set(true);
-    this.totpErrorMessage.set(null);
-
-    this.recordsService.verifyTotp(code).subscribe({
-      next: (res) => {
-        this.isVerifyingTotp.set(false);
-        if (res.success) {
-          this.isReviewUnlocked.set(true);
-          if (typeof window !== 'undefined' && window.sessionStorage) {
-            window.sessionStorage.setItem('mpi_review_unlocked', 'true');
-          }
-          this.totpCode.set('');
-          this.addToast('success', 'Access Granted', 'Team Lead Workspace Unlocked.');
-          this.recordsService.refreshRecords().subscribe();
-        } else {
-          this.totpErrorMessage.set(res.error || 'Invalid 6-digit code. Please verify against your Authenticator app.');
-          this.addToast('error', 'Authentication Failed', this.totpErrorMessage()!);
-        }
+    this.isCreatingSenior.set(true);
+    this.recordsService.createSenior({ name, email, password, confirmPassword }).subscribe({
+      next: (created) => {
+        this.isCreatingSenior.set(false);
+        this.newSeniorName.set('');
+        this.newSeniorEmail.set('');
+        this.newSeniorPassword.set('');
+        this.newSeniorConfirmPassword.set('');
+        this.addToast('success', 'Senior Account Created', `${created.name} (${created.seniorId}) added.`);
       },
       error: (err: Error) => {
-        this.isVerifyingTotp.set(false);
-        this.totpErrorMessage.set(err.message || 'Verification failed. Please try again.');
+        this.isCreatingSenior.set(false);
+        this.seniorMgmtError.set(err.message || 'Failed to create senior account.');
+        this.addToast('error', 'Creation Failed', this.seniorMgmtError()!);
       }
     });
   }
 
-  lockReviewWorkspace(): void {
-    this.isReviewUnlocked.set(false);
-    if (typeof window !== 'undefined' && window.sessionStorage) {
-      window.sessionStorage.removeItem('mpi_review_unlocked');
-    }
-    this.totpCode.set('');
-    this.totpErrorMessage.set(null);
-    this.addToast('info', 'Workspace Locked', 'Team Lead Review Workspace has been secured.');
+  startEditSenior(senior: SeniorAccount): void {
+    this.editingSenior.set(senior);
+    this.editSeniorName.set(senior.name);
+    this.editSeniorEmail.set(senior.email || '');
   }
 
-  toggleTotpSetupGuide(): void {
-    this.showTotpSetupGuide.update(v => !v);
+  cancelEditSenior(): void {
+    this.editingSenior.set(null);
+    this.editSeniorName.set('');
+    this.editSeniorEmail.set('');
   }
 
-  copyTotpSecret(): void {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(this.totpSecretKey).then(() => {
-        this.addToast('success', 'Copied!', 'Secret key copied to clipboard.');
-      }).catch(() => {
-        this.addToast('info', 'Secret Key', this.totpSecretKey);
-      });
-    } else {
-      this.addToast('info', 'Secret Key', this.totpSecretKey);
+  onSaveEditSenior(): void {
+    const target = this.editingSenior();
+    if (!target || !this.isHrRole()) return;
+    const name = this.editSeniorName().trim();
+    const email = this.editSeniorEmail().trim();
+    if (!name || !this.isValidEmail(email)) {
+      this.addToast('error', 'Validation Error', 'Senior Name and a valid Email Address are required.');
+      return;
     }
+
+    this.isUpdatingSenior.set(true);
+    this.recordsService.updateSenior({ seniorId: target.seniorId, name, email }).subscribe({
+      next: (updated) => {
+        this.isUpdatingSenior.set(false);
+        this.cancelEditSenior();
+        this.addToast('success', 'Senior Updated', `Updated details for ${updated.name}.`);
+      },
+      error: (err: Error) => {
+        this.isUpdatingSenior.set(false);
+        this.addToast('error', 'Update Failed', err.message);
+      }
+    });
+  }
+
+  startResetPassword(senior: SeniorAccount): void {
+    this.resettingSenior.set(senior);
+    this.resetPasswordValue.set('');
+    this.resetConfirmPasswordValue.set('');
+  }
+
+  cancelResetPassword(): void {
+    this.resettingSenior.set(null);
+    this.resetPasswordValue.set('');
+    this.resetConfirmPasswordValue.set('');
+  }
+
+  onSaveResetPassword(): void {
+    const target = this.resettingSenior();
+    if (!target || !this.isHrRole()) return;
+    const password = this.resetPasswordValue();
+    const confirmPassword = this.resetConfirmPasswordValue();
+    if (password.length < 6) {
+      this.addToast('error', 'Validation Error', 'New password must be at least 6 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      this.addToast('error', 'Validation Error', 'Passwords do not match.');
+      return;
+    }
+
+    this.isResettingPassword.set(true);
+    this.recordsService.resetSeniorPassword({ seniorId: target.seniorId, password, confirmPassword }).subscribe({
+      next: () => {
+        this.isResettingPassword.set(false);
+        this.cancelResetPassword();
+        this.addToast('success', 'Password Reset', `Password updated for ${target.name}.`);
+      },
+      error: (err: Error) => {
+        this.isResettingPassword.set(false);
+        this.addToast('error', 'Reset Failed', err.message);
+      }
+    });
+  }
+
+  onToggleSeniorStatus(senior: SeniorAccount): void {
+    if (!this.isHrRole()) return;
+    const nextState = !senior.isActive;
+    this.recordsService.toggleSeniorStatus(senior.seniorId, nextState).subscribe({
+      next: (updated) => {
+        this.addToast(
+          'info',
+          updated.isActive ? 'Senior Activated' : 'Senior Deactivated',
+          `${updated.name} is now ${updated.isActive ? 'Active' : 'Inactive'}.`
+        );
+      },
+      error: (err: Error) => {
+        this.addToast('error', 'Status Update Failed', err.message);
+      }
+    });
   }
 
   previewRecordPdf(record: SheetRecord): void {
@@ -769,7 +960,8 @@ export class App implements OnDestroy {
       subject: this.subject().trim() || this.getComputedSubject(),
       projectName: '',
       employeeName: this.employeeName().trim(),
-      seniorName: '',
+      seniorName: this.selectedSeniorName(),
+      seniorId: this.selectedSeniorId().trim(),
       date: this.monthYear().trim() || this.getDefaultMonthYear(),
       seniorReview: this.seniorReview().trim(),
       seniorRating: this.seniorRating(),
@@ -822,6 +1014,7 @@ export class App implements OnDestroy {
 
   resetFormFields(): void {
     this.employeeName.set('');
+    this.selectedSeniorId.set('');
     this.monthYear.set(this.getDefaultMonthYear());
     this.extraCurricularActivity.set('');
     this.points.set('');
@@ -890,7 +1083,7 @@ export class App implements OnDestroy {
 
   isValidEmail(email: string): boolean {
     if (!email) return false;
-    const re = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const re = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
     return re.test(email.trim());
   }
 

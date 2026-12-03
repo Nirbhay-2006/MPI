@@ -76,37 +76,45 @@
           </button>
         } @else if (activeTab() === 'review') {
           <div class="topbar-review-actions">
-            @if (isReviewUnlocked()) {
-              <button type="button" class="pill-btn-sm" (click)="refreshRecords()" title="Refresh records from records.json">
+            @if (isAuthenticated()) {
+              <span class="user-role-pill" [title]="currentUser()?.email || ''">
+                {{ currentUser()?.name }} ({{ currentUser()?.role === 'HR' ? 'HR' : (currentUser()?.role === 'SENIOR_TEAM_LEAD' ? 'Senior TL' : 'Senior') }})
+              </span>
+              <button type="button" class="pill-btn-sm" (click)="refreshRecords()" title="Refresh records from database">
                 <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                 </svg>
-                <span>Refresh JSON</span>
+                <span>Refresh</span>
               </button>
 
-              <button type="button" class="pill-btn-sm lock-workspace-btn" (click)="lockReviewWorkspace()" title="Lock Team Lead workspace">
+              <button type="button" class="pill-btn-sm lock-workspace-btn" (click)="logout()" title="Log out">
                 <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                 </svg>
-                <span>Lock TL</span>
+                <span>Logout</span>
               </button>
             }
           </div>
         } @else {
           <div class="topbar-review-actions">
-            @if (isHrUnlocked()) {
-              <button type="button" class="pill-btn-sm" (click)="refreshRecords()" title="Refresh records from records.json">
-                <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                </svg>
-                <span>Refresh JSON</span>
-              </button>
+            @if (isAuthenticated()) {
+              <span class="user-role-pill hr-user-pill" [title]="currentUser()?.email || ''">
+                {{ currentUser()?.name }} ({{ currentUser()?.role === 'HR' ? 'HR' : (currentUser()?.role === 'SENIOR_TEAM_LEAD' ? 'Senior TL' : 'Senior') }})
+              </span>
+              @if (canAccessHrWorkspace()) {
+                <button type="button" class="pill-btn-sm" (click)="refreshRecords()" title="Refresh records from database">
+                  <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  <span>Refresh</span>
+                </button>
+              }
 
-              <button type="button" class="pill-btn-sm lock-workspace-btn hr-lock-btn" (click)="lockHrWorkspace()" title="Lock HR workspace">
+              <button type="button" class="pill-btn-sm lock-workspace-btn hr-lock-btn" (click)="logout()" title="Log out">
                 <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
                 </svg>
-                <span>Lock HR</span>
+                <span>Logout</span>
               </button>
             }
           </div>
@@ -159,6 +167,31 @@
               title="Edit target month and year"
             />
           </div>
+        </div>
+
+        <!-- Mandatory Single-Select Senior Name Dropdown -->
+        <div class="form-group senior-select-group">
+          <div class="label-row">
+            <label class="form-label" for="seniorId">Senior Name <span class="required-star">*</span></label>
+            <span class="date-helper-pill">Assigned Reviewer</span>
+          </div>
+          <select
+            id="seniorId"
+            class="pill-input senior-select-input"
+            [ngModel]="selectedSeniorId()"
+            (ngModelChange)="selectedSeniorId.set($event)"
+            required
+          >
+            <option value="">-- Select Senior Name --</option>
+            @for (senior of activeSeniors(); track senior.seniorId) {
+              <option [value]="senior.seniorId">{{ senior.name }}</option>
+            }
+          </select>
+          @if (activeSeniors().length === 0) {
+            <div class="points-capacity-hint">
+              <span>No active seniors available yet. HR must create a senior account first.</span>
+            </div>
+          }
         </div>
 
         <!-- Desktop Grid Split: Points (Left 60%) and Extraordinary (Right 40%) -->
@@ -289,73 +322,91 @@
       </div>
     }
 
-    <!-- VIEW 2: Team Lead Review Workspace (/review) -->
+    <!-- VIEW 2: Team Lead / Senior Review Workspace (/review) -->
     @if (activeTab() === 'review') {
-      @if (!isReviewUnlocked()) {
-        <!-- TOTP Gatekeeper Security Screen -->
+      @if (!canAccessReviewWorkspace()) {
+        <!-- Role-Based Login Gatekeeper -->
         <div class="totp-gatekeeper-wrapper animate-fade-in">
           <div class="totp-gatekeeper-card">
-            <!-- Glowing Security Shield Icon -->
             <div class="totp-icon-glow">
               <svg class="totp-shield-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
               </svg>
             </div>
 
-            <h1 class="totp-title">Team Lead Verification</h1>
-            <p class="totp-subtitle">This workspace is restricted. Enter the 6-digit one-time code from your <strong>Google Authenticator</strong> or <strong>Microsoft Authenticator</strong> app.</p>
+            <h1 class="totp-title">Senior & Team Lead Login</h1>
+            <p class="totp-subtitle">Sign in with your individual account credentials to access your assigned MPI reviews.</p>
 
-            <form class="totp-form" (submit)="$event.preventDefault(); onVerifyTotp()">
-              <div class="totp-input-container">
+            <form class="totp-form auth-login-form" (submit)="$event.preventDefault(); onLogin()">
+              <div class="auth-field-group">
+                <label class="form-label" for="reviewLoginEmail">Username / Email</label>
                 <input
+                  id="reviewLoginEmail"
                   type="text"
-                  inputmode="numeric"
-                  pattern="[0-9]*"
-                  maxlength="6"
-                  class="totp-input"
-                  placeholder="000000"
-                  [ngModel]="totpCode()"
-                  (ngModelChange)="totpCode.set($event)"
-                  name="totpCode"
-                  autocomplete="one-time-code"
-                  autofocus
+                  class="pill-input"
+                  placeholder="Enter username or email"
+                  [ngModel]="loginEmail()"
+                  (ngModelChange)="loginEmail.set($event)"
+                  name="reviewLoginEmail"
+                  autocomplete="username"
                 />
               </div>
 
-              @if (totpErrorMessage()) {
+              <div class="auth-field-group">
+                <label class="form-label" for="reviewLoginPassword">Password</label>
+                <input
+                  id="reviewLoginPassword"
+                  type="password"
+                  class="pill-input"
+                  placeholder="Enter password"
+                  [ngModel]="loginPassword()"
+                  (ngModelChange)="loginPassword.set($event)"
+                  name="reviewLoginPassword"
+                  autocomplete="current-password"
+                />
+              </div>
+
+              @if (loginErrorMessage()) {
                 <div class="totp-error-banner animate-fade-in">
                   <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <span>{{ totpErrorMessage() }}</span>
+                  <span>{{ loginErrorMessage() }}</span>
                 </div>
               }
 
               <button
                 type="submit"
                 class="pill-btn totp-verify-btn"
-                [disabled]="isVerifyingTotp() || totpCode().trim().length < 6"
+                [disabled]="isLoggingIn() || !loginEmail().trim() || !loginPassword()"
               >
-                @if (isVerifyingTotp()) {
+                @if (isLoggingIn()) {
                   <span class="spinner"></span>
-                  <span>Verifying Code...</span>
+                  <span>Signing In...</span>
                 } @else {
                   <svg class="btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
                   </svg>
-                  <span>Verify & Unlock Workspace</span>
+                  <span>Sign In to Workspace</span>
                 }
               </button>
             </form>
-
           </div>
         </div>
       } @else {
         <div class="mpi-card review-workspace-card">
         <div class="card-header">
           <div>
-            <h1 class="card-title">Team Lead Review Workspace</h1>
-            <p class="card-subtitle">Review employee monthly sheets, assign performance ratings, and update inspection records in records.json</p>
+            <h1 class="card-title">
+              {{ isRegularSeniorRole() ? 'My Assigned MPI Reviews' : 'Team Lead Review Workspace' }}
+            </h1>
+            <p class="card-subtitle">
+              @if (isRegularSeniorRole()) {
+                Viewing MPI sheets assigned to <strong>{{ currentUser()?.name }}</strong> ({{ currentUser()?.seniorId }})
+              } @else {
+                Global view: review employee monthly sheets across all seniors, filter by senior, and assign performance ratings
+              }
+            </p>
           </div>
         </div>
 
@@ -391,6 +442,20 @@
           </div>
 
           <div class="filter-controls">
+            @if (!isRegularSeniorRole()) {
+              <select
+                class="filter-select"
+                [ngModel]="reviewSeniorFilter()"
+                (ngModelChange)="reviewSeniorFilter.set($event)"
+                title="Filter by Senior"
+              >
+                <option value="ALL">All Seniors</option>
+                @for (s of seniorFilterOptions(); track s.seniorId) {
+                  <option [value]="s.seniorId">{{ s.name }}</option>
+                }
+              </select>
+            }
+
             <select
               class="filter-select"
               [ngModel]="reviewMonthFilter()"
@@ -417,6 +482,23 @@
           </div>
         </div>
 
+        @if (!isRegularSeniorRole() && seniorWiseStats().length > 0) {
+          <div class="senior-stats-strip">
+            @for (st of seniorWiseStats(); track st.seniorId) {
+              <button
+                type="button"
+                class="senior-stat-chip"
+                [class.active]="reviewSeniorFilter() === st.seniorId"
+                (click)="reviewSeniorFilter.set(reviewSeniorFilter() === st.seniorId ? 'ALL' : st.seniorId)"
+                title="Filter by {{ st.seniorName }}"
+              >
+                <span class="senior-chip-name">{{ st.seniorName }}</span>
+                <span class="senior-chip-counts">{{ st.total }} total · {{ st.pending }} pending</span>
+              </button>
+            }
+          </div>
+        }
+
         <!-- Master Records Table -->
         @if (filteredRecords().length === 0) {
           <div class="empty-records-state">
@@ -430,6 +512,9 @@
               <thead>
                 <tr>
                   <th>Employee Name</th>
+                  @if (!isRegularSeniorRole()) {
+                    <th>Assigned Senior</th>
+                  }
                   <th>Month & Year</th>
                   <th>Status</th>
                   <th>Rating</th>
@@ -444,6 +529,11 @@
                       <span class="emp-avatar">{{ rec.employeeName.charAt(0).toUpperCase() }}</span>
                       <span class="emp-name-text">{{ rec.employeeName }}</span>
                     </td>
+                    @if (!isRegularSeniorRole()) {
+                      <td>
+                        <span class="senior-name-pill">{{ rec.seniorName || 'Unassigned' }}</span>
+                      </td>
+                    }
                     <td>
                       <span class="period-badge">{{ rec.monthYear }}</span>
                     </td>
@@ -660,63 +750,86 @@
 
     <!-- VIEW 3: HR Review Workspace (/hr) -->
     @if (activeTab() === 'hr') {
-      @if (!isHrUnlocked()) {
-        <!-- HR TOTP Gatekeeper Security Screen -->
+      @if (!isAuthenticated()) {
+        <!-- HR Login Gatekeeper -->
         <div class="totp-gatekeeper-wrapper animate-fade-in">
           <div class="totp-gatekeeper-card hr-gatekeeper-card">
-            <!-- Glowing Security Shield Icon (HR Violet Theme) -->
             <div class="totp-icon-glow hr-icon-glow">
               <svg class="totp-shield-svg hr-shield-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
               </svg>
             </div>
 
-            <h1 class="totp-title hr-totp-title">HR Portal Verification</h1>
-            <p class="totp-subtitle">This workspace is restricted to HR personnel. Enter the 6-digit one-time code from your <strong>Google Authenticator</strong> or <strong>Microsoft Authenticator</strong> app.</p>
+            <h1 class="totp-title hr-totp-title">HR Portal Login</h1>
+            <p class="totp-subtitle">This portal is restricted to the <strong>HR Global Administrator</strong> account.</p>
 
-            <form class="totp-form" (submit)="$event.preventDefault(); onVerifyHrTotp()">
-              <div class="totp-input-container">
+            <form class="totp-form auth-login-form" (submit)="$event.preventDefault(); onLogin()">
+              <div class="auth-field-group">
+                <label class="form-label" for="hrLoginEmail">Username / Email</label>
                 <input
+                  id="hrLoginEmail"
                   type="text"
-                  inputmode="numeric"
-                  pattern="[0-9]*"
-                  maxlength="6"
-                  class="totp-input hr-totp-input"
-                  placeholder="000000"
-                  [ngModel]="hrTotpCode()"
-                  (ngModelChange)="hrTotpCode.set($event)"
-                  name="hrTotpCode"
-                  autocomplete="one-time-code"
-                  autofocus
+                  class="pill-input"
+                  placeholder="Enter HR username or email"
+                  [ngModel]="loginEmail()"
+                  (ngModelChange)="loginEmail.set($event)"
+                  name="hrLoginEmail"
+                  autocomplete="username"
                 />
               </div>
 
-              @if (hrTotpErrorMessage()) {
+              <div class="auth-field-group">
+                <label class="form-label" for="hrLoginPassword">Password</label>
+                <input
+                  id="hrLoginPassword"
+                  type="password"
+                  class="pill-input"
+                  placeholder="Enter password"
+                  [ngModel]="loginPassword()"
+                  (ngModelChange)="loginPassword.set($event)"
+                  name="hrLoginPassword"
+                  autocomplete="current-password"
+                />
+              </div>
+
+              @if (loginErrorMessage()) {
                 <div class="totp-error-banner animate-fade-in">
                   <svg class="icon-sm" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                   </svg>
-                  <span>{{ hrTotpErrorMessage() }}</span>
+                  <span>{{ loginErrorMessage() }}</span>
                 </div>
               }
 
               <button
                 type="submit"
                 class="pill-btn totp-verify-btn hr-verify-btn"
-                [disabled]="isVerifyingHrTotp() || hrTotpCode().trim().length < 6"
+                [disabled]="isLoggingIn() || !loginEmail().trim() || !loginPassword()"
               >
-                @if (isVerifyingHrTotp()) {
+                @if (isLoggingIn()) {
                   <span class="spinner"></span>
-                  <span>Verifying Code...</span>
+                  <span>Signing In...</span>
                 } @else {
                   <svg class="btn-icon" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
                   </svg>
-                  <span>Verify & Unlock HR Portal</span>
+                  <span>Sign In to HR Portal</span>
                 }
               </button>
             </form>
-
+          </div>
+        </div>
+      } @else if (!canAccessHrWorkspace()) {
+        <!-- Unauthorized Role Guard -->
+        <div class="totp-gatekeeper-wrapper animate-fade-in">
+          <div class="totp-gatekeeper-card hr-gatekeeper-card">
+            <h1 class="totp-title hr-totp-title">HR Access Required</h1>
+            <p class="totp-subtitle">
+              You are signed in as <strong>{{ currentUser()?.name }}</strong> ({{ currentUser()?.role }}). Only <strong>HR</strong> can access the HR Portal and Senior Account Management.
+            </p>
+            <button type="button" class="pill-btn totp-verify-btn" (click)="setTab('review')">
+              <span>Go to My Review Workspace</span>
+            </button>
           </div>
         </div>
       } @else {
@@ -724,9 +837,159 @@
           <div class="card-header hr-card-header">
             <div>
               <h1 class="card-title">HR Performance Review Portal</h1>
-              <p class="card-subtitle">Review employee submissions and Team Lead evaluations, assign HR ratings, and finalize monthly MPI inspection records</p>
+              <p class="card-subtitle">Review employee submissions across all seniors, finalize HR ratings, and manage senior accounts</p>
             </div>
+            <button type="button" class="pill-btn-sm" (click)="toggleSeniorManagement()">
+              <span>{{ showSeniorManagement() ? 'Hide Senior Management' : 'Manage Senior Accounts' }}</span>
+            </button>
           </div>
+
+          <!-- HR-Only Senior Account Management Section -->
+          @if (showSeniorManagement()) {
+            <div class="senior-mgmt-panel">
+              <div class="senior-mgmt-header">
+                <div>
+                  <h2 class="senior-mgmt-title">Senior Account Management (HR Only)</h2>
+                  <p class="senior-mgmt-subtitle">Create, edit, reset passwords, or activate/deactivate Regular Senior accounts. Active seniors appear in the MPI submission dropdown.</p>
+                </div>
+              </div>
+
+              <form class="senior-create-form" (submit)="$event.preventDefault(); onCreateSenior()">
+                <div class="senior-form-grid">
+                  <div class="form-group">
+                    <label class="form-label" for="newSeniorName">Senior Name</label>
+                    <input
+                      id="newSeniorName"
+                      type="text"
+                      class="pill-input"
+                      placeholder="e.g. Rahul Sharma"
+                      [ngModel]="newSeniorName()"
+                      (ngModelChange)="newSeniorName.set($event)"
+                      name="newSeniorName"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="newSeniorEmail">Username / Email</label>
+                    <input
+                      id="newSeniorEmail"
+                      type="text"
+                      class="pill-input"
+                      placeholder="e.g. rahul@mpi.com"
+                      [ngModel]="newSeniorEmail()"
+                      (ngModelChange)="newSeniorEmail.set($event)"
+                      name="newSeniorEmail"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="newSeniorPassword">Password</label>
+                    <input
+                      id="newSeniorPassword"
+                      type="password"
+                      class="pill-input"
+                      placeholder="Min 6 characters"
+                      [ngModel]="newSeniorPassword()"
+                      (ngModelChange)="newSeniorPassword.set($event)"
+                      name="newSeniorPassword"
+                    />
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="newSeniorConfirmPassword">Confirm Password</label>
+                    <input
+                      id="newSeniorConfirmPassword"
+                      type="password"
+                      class="pill-input"
+                      placeholder="Confirm password"
+                      [ngModel]="newSeniorConfirmPassword()"
+                      (ngModelChange)="newSeniorConfirmPassword.set($event)"
+                      name="newSeniorConfirmPassword"
+                    />
+                  </div>
+                </div>
+
+                @if (seniorMgmtError()) {
+                  <div class="totp-error-banner">{{ seniorMgmtError() }}</div>
+                }
+
+                <div class="senior-create-actions">
+                  <button type="submit" class="pill-btn hr-verify-btn" [disabled]="isCreatingSenior()">
+                    @if (isCreatingSenior()) {
+                      <span class="spinner"></span>
+                      <span>Creating Senior...</span>
+                    } @else {
+                      <span>+ Create Senior Account</span>
+                    }
+                  </button>
+                </div>
+              </form>
+
+              @if (allSeniors().length > 0) {
+                <div class="records-table-container senior-accounts-table-wrap">
+                  <table class="records-table">
+                    <thead>
+                      <tr>
+                        <th>Senior Name</th>
+                        <th>Senior ID</th>
+                        <th>Username / Email</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (s of allSeniors(); track s.seniorId) {
+                        <tr>
+                          <td>{{ s.name }}</td>
+                          <td><span class="period-badge">{{ s.seniorId }}</span></td>
+                          <td>{{ s.email }}</td>
+                          <td>
+                            <span class="badge-status" [class.badge-reviewed]="s.isActive" [class.badge-pending]="!s.isActive">
+                              {{ s.isActive ? 'Active' : 'Inactive' }}
+                            </span>
+                          </td>
+                          <td class="text-right senior-row-actions">
+                            <button type="button" class="pill-btn-sm" (click)="startEditSenior(s)">Edit</button>
+                            <button type="button" class="pill-btn-sm" (click)="startResetPassword(s)">Reset Password</button>
+                            <button type="button" class="pill-btn-sm" (click)="onToggleSeniorStatus(s)">
+                              {{ s.isActive ? 'Deactivate' : 'Activate' }}
+                            </button>
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <div class="points-capacity-hint">No regular senior accounts created yet.</div>
+              }
+
+              @if (editingSenior()) {
+                <div class="senior-inline-modal">
+                  <h3>Edit Senior: {{ editingSenior()?.name }} ({{ editingSenior()?.seniorId }})</h3>
+                  <div class="form-row-2">
+                    <input type="text" class="pill-input" [ngModel]="editSeniorName()" (ngModelChange)="editSeniorName.set($event)" placeholder="Senior Name" />
+                    <input type="text" class="pill-input" [ngModel]="editSeniorEmail()" (ngModelChange)="editSeniorEmail.set($event)" placeholder="Username / Email" />
+                  </div>
+                  <div class="senior-inline-actions">
+                    <button type="button" class="pill-btn hr-verify-btn" (click)="onSaveEditSenior()" [disabled]="isUpdatingSenior()">Save Changes</button>
+                    <button type="button" class="pill-btn-sm" (click)="cancelEditSenior()">Cancel</button>
+                  </div>
+                </div>
+              }
+
+              @if (resettingSenior()) {
+                <div class="senior-inline-modal">
+                  <h3>Reset Password: {{ resettingSenior()?.name }}</h3>
+                  <div class="form-row-2">
+                    <input type="password" class="pill-input" [ngModel]="resetPasswordValue()" (ngModelChange)="resetPasswordValue.set($event)" placeholder="New Password (min 6 chars)" />
+                    <input type="password" class="pill-input" [ngModel]="resetConfirmPasswordValue()" (ngModelChange)="resetConfirmPasswordValue.set($event)" placeholder="Confirm New Password" />
+                  </div>
+                  <div class="senior-inline-actions">
+                    <button type="button" class="pill-btn hr-verify-btn" (click)="onSaveResetPassword()" [disabled]="isResettingPassword()">Update Password</button>
+                    <button type="button" class="pill-btn-sm" (click)="cancelResetPassword()">Cancel</button>
+                  </div>
+                </div>
+              }
+            </div>
+          }
 
           <!-- Summary Stats Cards -->
           <div class="review-stats-grid">
@@ -762,6 +1025,18 @@
             <div class="filter-controls">
               <select
                 class="filter-select"
+                [ngModel]="hrSeniorFilter()"
+                (ngModelChange)="hrSeniorFilter.set($event)"
+                title="Filter by Senior"
+              >
+                <option value="ALL">All Seniors</option>
+                @for (s of seniorFilterOptions(); track s.seniorId) {
+                  <option [value]="s.seniorId">{{ s.name }}</option>
+                }
+              </select>
+
+              <select
+                class="filter-select"
                 [ngModel]="hrMonthFilter()"
                 (ngModelChange)="hrMonthFilter.set($event)"
                 title="Filter by Month"
@@ -786,6 +1061,23 @@
             </div>
           </div>
 
+          @if (seniorWiseStats().length > 0) {
+            <div class="senior-stats-strip">
+              @for (st of seniorWiseStats(); track st.seniorId) {
+                <button
+                  type="button"
+                  class="senior-stat-chip"
+                  [class.active]="hrSeniorFilter() === st.seniorId"
+                  (click)="hrSeniorFilter.set(hrSeniorFilter() === st.seniorId ? 'ALL' : st.seniorId)"
+                  title="Filter by {{ st.seniorName }}"
+                >
+                  <span class="senior-chip-name">{{ st.seniorName }}</span>
+                  <span class="senior-chip-counts">{{ st.total }} total · {{ st.reviewed }} finalized</span>
+                </button>
+              }
+            </div>
+          }
+
           <!-- Master Records Table -->
           @if (filteredHrRecords().length === 0) {
             <div class="empty-records-state">
@@ -799,6 +1091,7 @@
                 <thead>
                   <tr>
                     <th>Employee Name</th>
+                    <th>Assigned Senior</th>
                     <th>Month & Year</th>
                     <th>TL Rating</th>
                     <th>HR Rating</th>
@@ -813,6 +1106,9 @@
                       <td class="emp-name-cell">
                         <span class="emp-avatar hr-avatar">{{ rec.employeeName.charAt(0).toUpperCase() }}</span>
                         <span class="emp-name-text">{{ rec.employeeName }}</span>
+                      </td>
+                      <td>
+                        <span class="senior-name-pill">{{ rec.seniorName || 'Unassigned' }}</span>
                       </td>
                       <td>
                         <span class="period-badge">{{ rec.monthYear }}</span>

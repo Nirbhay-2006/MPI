@@ -1,9 +1,11 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { Observable, catchError, forkJoin, from, map, of, tap } from 'rxjs';
-import { RecordsDatabase, SheetRecord } from '../models/mpi.models';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Observable, catchError, map, of, tap, throwError } from 'rxjs';
+import { AuthUser, RecordsDatabase, SeniorAccount, SheetRecord } from '../models/mpi.models';
 
 const STORAGE_KEY = 'mpi_records_cache';
+const AUTH_TOKEN_KEY = 'mpi_auth_token';
+const AUTH_USER_KEY = 'mpi_auth_user';
 
 @Injectable({
   providedIn: 'root'
@@ -11,33 +13,44 @@ const STORAGE_KEY = 'mpi_records_cache';
 export class RecordsService {
   private readonly http = inject(HttpClient);
 
-  // Reactive state of all loaded records
+  // Reactive state
   readonly records = signal<RecordsDatabase>({});
+  readonly activeSeniors = signal<SeniorAccount[]>([]);
+  readonly allSeniors = signal<SeniorAccount[]>([]);
+  readonly currentUser = signal<AuthUser | null>(null);
+  readonly authToken = signal<string | null>(null);
   readonly isLoading = signal<boolean>(false);
   readonly lastError = signal<string | null>(null);
 
   constructor() {
-    this.initFromLocalCache();
-    this.refreshRecords().subscribe();
+    this.restoreSession();
+    this.fetchActiveSeniors().subscribe();
+    if (this.authToken()) {
+      this.refreshRecords().subscribe();
+    }
   }
 
-  private initFromLocalCache(): void {
-    if (typeof window !== 'undefined' && window.localStorage) {
-      try {
-        const cached = localStorage.getItem(STORAGE_KEY);
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed && typeof parsed === 'object') {
-            if (parsed['Alex Johnson']) {
-              delete parsed['Alex Johnson'];
-              this.saveToLocalCache(parsed);
-            }
-            this.records.set(parsed);
-          }
+  private restoreSession(): void {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    try {
+      const token = window.sessionStorage.getItem(AUTH_TOKEN_KEY);
+      const rawUser = window.sessionStorage.getItem(AUTH_USER_KEY);
+      if (token && rawUser) {
+        const parsedUser = JSON.parse(rawUser) as AuthUser;
+        if (parsedUser && parsedUser.userId && parsedUser.role) {
+          this.authToken.set(token);
+          this.currentUser.set(parsedUser);
         }
-      } catch (e) {
-        console.warn('Failed to parse local records cache:', e);
       }
+    } catch {
+      this.clearSessionStorage();
+    }
+  }
+
+  private clearSessionStorage(): void {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.removeItem(AUTH_TOKEN_KEY);
+      window.sessionStorage.removeItem(AUTH_USER_KEY);
     }
   }
 
@@ -51,253 +64,275 @@ export class RecordsService {
     }
   }
 
-  /**
-   * Browser WebCrypto RFC 6238 TOTP verification (supports local dev server & offline fallback)
-   */
-  private async verifyTotpLocally(token: string, secretBase32: string): Promise<boolean> {
-    const clean = token.replace(/\D/g, '');
-    if (clean.length !== 6) return false;
-
-    const base32chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-    let bits = '';
-    for (let i = 0; i < secretBase32.length; i++) {
-      const val = base32chars.indexOf(secretBase32.charAt(i).toUpperCase());
-      if (val >= 0) bits += val.toString(2).padStart(5, '0');
+  private clearLocalCache(): void {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      window.localStorage.removeItem(STORAGE_KEY);
     }
-    const bytes: number[] = [];
-    for (let i = 0; i + 8 <= bits.length; i += 8) {
-      bytes.push(parseInt(bits.substr(i, 8), 2));
-    }
-    const keyBuf = new Uint8Array(bytes);
-
-    const subtle = (typeof window !== 'undefined' && window.crypto && window.crypto.subtle)
-      ? window.crypto.subtle
-      : (typeof globalThis !== 'undefined' && (globalThis as any).crypto ? (globalThis as any).crypto.subtle : null);
-
-    if (!subtle) {
-      return true;
-    }
-
-    try {
-      const cryptoKey = await subtle.importKey(
-        'raw',
-        keyBuf,
-        { name: 'HMAC', hash: 'SHA-1' },
-        false,
-        ['sign']
-      );
-
-      const now = Date.now();
-      // Allow +/- 60 seconds (up to 2 steps) to account for slight mobile phone clock drift
-      for (const offset of [-2, -1, 0, 1, 2]) {
-        const counter = Math.floor(now / 1000 / 30) + offset;
-        const countBuf = new ArrayBuffer(8);
-        const view = new DataView(countBuf);
-        view.setBigUint64(0, BigInt(counter));
-
-        const sig = new Uint8Array(await subtle.sign('HMAC', cryptoKey, countBuf));
-        const off = sig[sig.length - 1] & 0xf;
-        const code = ((sig[off] & 0x7f) << 24) | ((sig[off + 1] & 0xff) << 16) | ((sig[off + 2] & 0xff) << 8) | (sig[off + 3] & 0xff);
-        const codeStr = (code % 1000000).toString().padStart(6, '0');
-        if (codeStr === clean) return true;
-      }
-    } catch (e) {
-      console.warn('[RecordsService] WebCrypto TOTP verification error:', e);
-    }
-    return false;
   }
 
-  /**
-   * Verifies 6-digit TOTP code against serverless function (/api/records or /.netlify/functions/records)
-   * with automatic fallback to WebCrypto TOTP verification for local development & offline use.
-   */
-  verifyTotp(code: string, role: 'tl' | 'hr' = 'tl'): Observable<{ success: boolean; message?: string; error?: string }> {
-    const clean = code.trim().replace(/\D/g, '');
-    if (clean.length !== 6) {
-      return of({ success: false, error: 'Please enter a valid 6-digit code.' });
-    }
+  private hasBrowserOrigin(): boolean {
+    return typeof window !== 'undefined' && !!window.location && !!window.location.origin && window.location.origin !== 'null';
+  }
 
-    const defaultSecret = role === 'hr' ? 'MPIHR22367REVKEY' : 'MPSR2236TLREVKEY';
-
-    const verifyLocally = (): Observable<{ success: boolean; message?: string; error?: string }> => {
-      return from(this.verifyTotpLocally(clean, defaultSecret)).pipe(
-        map(isValid => {
-          if (isValid) {
-            return {
-              success: true,
-              message: `${role === 'hr' ? 'HR' : 'Team Lead'} Verification successful.`
-            };
-          } else {
-            return {
-              success: false,
-              error: `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code. Please verify against your Authenticator app.`
-            };
-          }
-        }),
-        catchError(() => of({
-          success: false,
-          error: `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code. Please verify against your Authenticator app.`
-        }))
-      );
+  private getEndpoints(query = ''): { apiUrl: string; fnUrl: string } {
+    const suffix = query ? `?${query}` : '';
+    const origin = window.location.origin;
+    return {
+      apiUrl: `${origin}/api/records${suffix}`,
+      fnUrl: `${origin}/.netlify/functions/records${suffix}`
     };
+  }
 
-    if (typeof window === 'undefined' || !window.location || !window.location.origin || window.location.origin === 'null') {
-      return verifyLocally();
+  private getAuthHeaders(): HttpHeaders {
+    const token = this.authToken();
+    return token ? new HttpHeaders({ Authorization: `Bearer ${token}` }) : new HttpHeaders();
+  }
+
+  private requestWithFallback<T>(
+    method: 'GET' | 'POST',
+    query: string,
+    body?: unknown,
+    withAuth = true
+  ): Observable<T> {
+    if (!this.hasBrowserOrigin()) {
+      return throwError(() => new Error('No browser origin available.'));
     }
+    const { apiUrl, fnUrl } = this.getEndpoints(query);
+    const options = withAuth ? { headers: this.getAuthHeaders() } : {};
 
-    // On localhost dev server without Netlify functions running, verify directly via WebCrypto
-    const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const primary$ =
+      method === 'GET'
+        ? this.http.get<T>(apiUrl, options)
+        : this.http.post<T>(apiUrl, body, options);
 
-    const apiUrl = `${window.location.origin}/api/records`;
-    const fnUrl = `${window.location.origin}/.netlify/functions/records`;
-
-    // Try backend serverless functions first
-    return this.http.post<{ success: boolean; verified?: boolean; message?: string; error?: string }>(
-      apiUrl,
-      { action: 'verify_totp', code: clean, role }
-    ).pipe(
-      map(res => {
-        if (res && res.success) {
-          return { success: true, message: res.message };
+    return primary$.pipe(
+      catchError((err) => {
+        // Do not retry on explicit auth/validation/permission errors from backend
+        if (err && err.status && [400, 401, 403, 404, 409].includes(err.status)) {
+          return throwError(() => new Error(err?.error?.error || err.message || 'Request failed'));
         }
-        return {
-          success: false,
-          error: res?.error || `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code.`
-        };
-      }),
-      catchError(err => {
-        // If server deliberately responded with 401 JSON indicating invalid code
-        if (err && err.status === 401 && err.error && typeof err.error === 'object' && err.error.verified === false) {
-          return of({
-            success: false,
-            error: err.error.error || `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code.`
-          });
-        }
-
-        // Try direct Netlify function URL
-        return this.http.post<{ success: boolean; verified?: boolean; message?: string; error?: string }>(
-          fnUrl,
-          { action: 'verify_totp', code: clean, role }
-        ).pipe(
-          map(res => {
-            if (res && res.success) {
-              return { success: true, message: res.message };
-            }
-            return {
-              success: false,
-              error: res?.error || `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code.`
-            };
-          }),
-          catchError(err2 => {
-            // If server deliberately responded with 401 JSON indicating invalid code
-            if (err2 && err2.status === 401 && err2.error && typeof err2.error === 'object' && err2.error.verified === false) {
-              return of({
-                success: false,
-                error: err2.error.error || `Invalid 6-digit ${role === 'hr' ? 'HR' : 'Team Lead'} code.`
-              });
-            }
-
-            // Fallback to local WebCrypto verification (e.g. for localhost:4200 or offline)
-            return verifyLocally();
-          })
+        const fallback$ =
+          method === 'GET'
+            ? this.http.get<T>(fnUrl, options)
+            : this.http.post<T>(fnUrl, body, options);
+        return fallback$.pipe(
+          catchError((err2) =>
+            throwError(() => new Error(err2?.error?.error || err2?.message || 'Network request failed'))
+          )
         );
       })
     );
   }
 
-  /**
-   * Refreshes records by querying both static /records.json and backend endpoints (/api/records or Netlify function),
-   * smart-merging all sources with local cache so that sheet data is permanently kept and visible across systems.
-   */
+  // --- Authentication ---
+  login(email: string, password: string): Observable<{ success: boolean; user?: AuthUser; error?: string }> {
+    if (!this.hasBrowserOrigin()) {
+      return of({ success: false, error: 'Cannot log in without server connection.' });
+    }
+    return this.requestWithFallback<{ success: boolean; token: string; user: AuthUser }>(
+      'POST',
+      '',
+      { action: 'login', email: email.trim(), password },
+      false
+    ).pipe(
+      map((res) => {
+        if (res && res.success && res.token && res.user) {
+          this.authToken.set(res.token);
+          this.currentUser.set(res.user);
+          if (typeof window !== 'undefined' && window.sessionStorage) {
+            window.sessionStorage.setItem(AUTH_TOKEN_KEY, res.token);
+            window.sessionStorage.setItem(AUTH_USER_KEY, JSON.stringify(res.user));
+          }
+          return { success: true, user: res.user };
+        }
+        return { success: false, error: 'Invalid login response.' };
+      }),
+      catchError((err: Error) => of({ success: false, error: err.message || 'Invalid credentials.' }))
+    );
+  }
+
+  logout(): void {
+    this.authToken.set(null);
+    this.currentUser.set(null);
+    this.records.set({});
+    this.allSeniors.set([]);
+    this.clearSessionStorage();
+    this.clearLocalCache();
+  }
+
+  // --- Seniors (Public dropdown & HR/STL management) ---
+  fetchActiveSeniors(): Observable<SeniorAccount[]> {
+    if (!this.hasBrowserOrigin()) {
+      return of(this.activeSeniors());
+    }
+    return this.requestWithFallback<{ success: boolean; data: SeniorAccount[] }>('GET', 'action=active_seniors', undefined, false).pipe(
+      map((res) => (res && Array.isArray(res.data) ? res.data : [])),
+      tap((list) => this.activeSeniors.set(list)),
+      catchError(() => of(this.activeSeniors()))
+    );
+  }
+
+  fetchAllSeniors(): Observable<SeniorAccount[]> {
+    if (!this.hasBrowserOrigin() || !this.authToken()) {
+      return of([]);
+    }
+    return this.requestWithFallback<{ success: boolean; data: SeniorAccount[] }>('GET', 'action=seniors', undefined, true).pipe(
+      map((res) => (res && Array.isArray(res.data) ? res.data : [])),
+      tap((list) => this.allSeniors.set(list)),
+      catchError(() => of([]))
+    );
+  }
+
+  createSenior(payload: {
+    name: string;
+    email: string;
+    password: string;
+    confirmPassword: string;
+  }): Observable<SeniorAccount> {
+    return this.requestWithFallback<{ success: boolean; data: SeniorAccount }>(
+      'POST',
+      '',
+      { action: 'create_senior', ...payload },
+      true
+    ).pipe(
+      map((res) => res.data),
+      tap(() => {
+        this.fetchAllSeniors().subscribe();
+        this.fetchActiveSeniors().subscribe();
+      })
+    );
+  }
+
+  updateSenior(payload: { seniorId: string; name: string; email: string }): Observable<SeniorAccount> {
+    return this.requestWithFallback<{ success: boolean; data: SeniorAccount }>(
+      'POST',
+      '',
+      { action: 'update_senior', ...payload },
+      true
+    ).pipe(
+      map((res) => res.data),
+      tap(() => {
+        this.fetchAllSeniors().subscribe();
+        this.fetchActiveSeniors().subscribe();
+        this.refreshRecords().subscribe();
+      })
+    );
+  }
+
+  resetSeniorPassword(payload: {
+    seniorId: string;
+    password: string;
+    confirmPassword: string;
+  }): Observable<{ seniorId: string; updated: boolean }> {
+    return this.requestWithFallback<{ success: boolean; data: { seniorId: string; updated: boolean } }>(
+      'POST',
+      '',
+      { action: 'reset_senior_password', ...payload },
+      true
+    ).pipe(map((res) => res.data));
+  }
+
+  toggleSeniorStatus(seniorId: string, isActive: boolean): Observable<SeniorAccount> {
+    return this.requestWithFallback<{ success: boolean; data: SeniorAccount }>(
+      'POST',
+      '',
+      { action: 'toggle_senior_status', seniorId, isActive },
+      true
+    ).pipe(
+      map((res) => res.data),
+      tap(() => {
+        this.fetchAllSeniors().subscribe();
+        this.fetchActiveSeniors().subscribe();
+      })
+    );
+  }
+
+  // --- MPI Records ---
   refreshRecords(): Observable<RecordsDatabase> {
+    if (!this.hasBrowserOrigin() || !this.authToken()) {
+      this.records.set({});
+      this.isLoading.set(false);
+      return of({});
+    }
+
     this.isLoading.set(true);
     this.lastError.set(null);
 
-    // If running in test / non-browser environment without origin, avoid invalid relative URL
-    if (typeof window === 'undefined' || !window.location || !window.location.origin || window.location.origin === 'null') {
-      this.isLoading.set(false);
-      return of(this.records());
-    }
-
-    const apiUrl = `${window.location.origin}/api/records`;
-    const fnUrl = `${window.location.origin}/.netlify/functions/records`;
-    const jsonUrl = `${window.location.origin}/records.json`;
-
-    // 1. Static records.json (bundled with repo/deployment)
-    const fetchStatic$ = this.http.get<RecordsDatabase>(jsonUrl).pipe(
-      catchError(() => of({} as RecordsDatabase))
-    );
-
-    // 2. Serverless dynamic endpoint (Vercel API or Netlify function)
-    const fetchBackend$ = this.http.get<{ success?: boolean; data?: RecordsDatabase }>(apiUrl).pipe(
-      map(res => ({
-        available: true,
-        data: (res && res.data) ? res.data : (res as unknown as RecordsDatabase)
-      })),
-      catchError(() => {
-        return this.http.get<{ success?: boolean; data?: RecordsDatabase }>(fnUrl).pipe(
-          map(res => ({
-            available: true,
-            data: (res && res.data) ? res.data : (res as unknown as RecordsDatabase)
-          })),
-          catchError(() => of({ available: false, data: {} as RecordsDatabase }))
-        );
-      })
-    );
-
-    return forkJoin({ staticData: fetchStatic$, backendResult: fetchBackend$ }).pipe(
-      tap(({ staticData, backendResult }) => {
-        // When MongoDB/backend responds, treat it as the source of truth so deleted DB records are cleared from cache.
-        const currentDb: RecordsDatabase = backendResult.available ? {} : { ...this.records() };
-        if (currentDb['Alex Johnson']) {
-          delete currentDb['Alex Johnson'];
-        }
-
-        const mergeSource = (source: RecordsDatabase) => {
-          if (!source || typeof source !== 'object') return;
-          for (const emp of Object.keys(source)) {
-            if (emp === 'Alex Johnson') continue;
-            if (!currentDb[emp]) {
-              currentDb[emp] = {};
-            }
-            for (const mYear of Object.keys(source[emp] || {})) {
-              const incoming = source[emp][mYear];
-              const existing = currentDb[emp][mYear];
-
-              if (!existing) {
-                currentDb[emp][mYear] = incoming;
-              } else {
-                const timeIncoming = incoming.updatedAt ? new Date(incoming.updatedAt).getTime() : 0;
-                const timeExisting = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-                // Keep newer record
-                if (timeIncoming >= timeExisting) {
-                  currentDb[emp][mYear] = incoming;
-                }
-              }
-            }
-          }
-        };
-
-        mergeSource(staticData);
-        mergeSource(backendResult.data);
-
-        this.records.set(currentDb);
-        this.saveToLocalCache(currentDb);
+    return this.requestWithFallback<{ success: boolean; data: RecordsDatabase }>('GET', '', undefined, true).pipe(
+      map((res) => (res && res.data ? res.data : {})),
+      tap((db) => {
+        this.records.set(db);
+        this.saveToLocalCache(db);
         this.isLoading.set(false);
       }),
-      map(() => this.records()),
-      catchError(err => {
+      catchError((err: Error) => {
         this.isLoading.set(false);
         this.lastError.set(err?.message || 'Failed to refresh records');
+        if (err.message.toLowerCase().includes('session expired') || err.message.toLowerCase().includes('authentication')) {
+          this.logout();
+        }
         return of(this.records());
       })
     );
   }
 
   /**
-   * Imports records from raw JSON text or RecordsDatabase,
-   * merges into local database, saves to cache, and syncs to backend.
+   * Public employee MPI sheet submission (requires active seniorId).
    */
+  submitSheet(record: SheetRecord): Observable<SheetRecord> {
+    const employeeName = record.employeeName.trim();
+    const monthYear = record.monthYear.trim().toUpperCase();
+    const payload: SheetRecord & { action: string } = {
+      ...record,
+      action: 'submit_sheet',
+      employeeName,
+      monthYear,
+      status: 'Pending',
+      updatedAt: new Date().toISOString()
+    };
+
+    if (!this.hasBrowserOrigin()) {
+      return of(payload);
+    }
+
+    return this.requestWithFallback<{ success: boolean; data: SheetRecord }>('POST', '', payload, false).pipe(
+      map((res) => (res && res.data ? res.data : payload))
+    );
+  }
+
+  /**
+   * Authenticated review save (HR, Senior Team Lead, or assigned Regular Senior).
+   */
+  saveRecord(record: SheetRecord): Observable<SheetRecord> {
+    const employeeName = record.employeeName.trim();
+    const monthYear = record.monthYear.trim().toUpperCase();
+
+    const updatedRecord: SheetRecord = {
+      ...record,
+      employeeName,
+      monthYear,
+      status: record.status || 'Pending',
+      updatedAt: new Date().toISOString()
+    };
+
+    if (!this.hasBrowserOrigin()) {
+      return of(updatedRecord);
+    }
+
+    return this.requestWithFallback<{ success: boolean; data: SheetRecord }>('POST', '', updatedRecord, true).pipe(
+      map((res) => (res && res.data ? res.data : updatedRecord)),
+      tap((saved) => {
+        const current = { ...this.records() };
+        if (!current[saved.employeeName]) {
+          current[saved.employeeName] = {};
+        }
+        current[saved.employeeName][saved.monthYear] = saved;
+        this.records.set(current);
+        this.saveToLocalCache(current);
+      })
+    );
+  }
+
   importRecords(raw: string | RecordsDatabase): { success: boolean; count: number; error?: string } {
     try {
       const data: RecordsDatabase = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -317,7 +352,6 @@ export class RecordsService {
           if (incoming && incoming.employeeName && incoming.monthYear) {
             currentDb[emp][mYear] = incoming;
             count++;
-            // Try saving to backend asynchronously
             this.saveRecord(incoming).subscribe({ error: () => {} });
           }
         }
@@ -331,58 +365,10 @@ export class RecordsService {
     }
   }
 
-  /**
-   * Serializes current in-memory database to formatted JSON string
-   */
   exportRecordsJson(): string {
     return JSON.stringify(this.records(), null, 2);
   }
 
-  /**
-   * Saves or updates a record employee-wise and month/year-wise
-   */
-  saveRecord(record: SheetRecord): Observable<SheetRecord> {
-    const employeeName = record.employeeName.trim();
-    const monthYear = record.monthYear.trim().toUpperCase();
-
-    const current = { ...this.records() };
-    if (!current[employeeName]) {
-      current[employeeName] = {};
-    }
-
-    const updatedRecord: SheetRecord = {
-      ...record,
-      employeeName,
-      monthYear,
-      status: record.status || 'Pending',
-      updatedAt: new Date().toISOString()
-    };
-
-    current[employeeName][monthYear] = updatedRecord;
-    this.records.set(current);
-    this.saveToLocalCache(current);
-
-    if (typeof window === 'undefined' || !window.location || !window.location.origin || window.location.origin === 'null') {
-      return of(updatedRecord);
-    }
-
-    const apiUrl = `${window.location.origin}/api/records`;
-    const fnUrl = `${window.location.origin}/.netlify/functions/records`;
-
-    return this.http.post<{ success?: boolean; data?: SheetRecord }>(apiUrl, updatedRecord).pipe(
-      map(res => (res && res.data) ? res.data : updatedRecord),
-      catchError(() => {
-        return this.http.post<{ success?: boolean; data?: SheetRecord }>(fnUrl, updatedRecord).pipe(
-          map(res => (res && res.data) ? res.data : updatedRecord),
-          catchError(() => of(updatedRecord))
-        );
-      })
-    );
-  }
-
-  /**
-   * Get a specific record by employee and month
-   */
   getRecord(employeeName: string, monthYear: string): SheetRecord | null {
     const db = this.records();
     const emp = db[employeeName.trim()];
@@ -390,9 +376,6 @@ export class RecordsService {
     return emp[monthYear.trim().toUpperCase()] || null;
   }
 
-  /**
-   * Convert nested database into flat array for table/card view
-   */
   getAllRecordsFlat(): SheetRecord[] {
     const db = this.records();
     const list: SheetRecord[] = [];

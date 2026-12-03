@@ -2580,3 +2580,172 @@ body.modal-open {
 }
 
 
+
+/* --- Role-Based Auth, Senior Dropdown & HR Senior Management --- */
+.user-role-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(37, 99, 235, 0.14);
+  border: 1px solid rgba(59, 130, 246, 0.35);
+  color: #93c5fd;
+  white-space: nowrap;
+}
+
+.hr-user-pill {
+  background: rgba(139, 92, 246, 0.14);
+  border-color: rgba(167, 139, 250, 0.35);
+  color: #c4b5fd;
+}
+
+.senior-select-group {
+  margin-bottom: 16px;
+}
+
+.senior-select-input {
+  appearance: auto;
+  cursor: pointer;
+}
+
+.required-star {
+  color: #f87171;
+}
+
+.auth-login-form {
+  text-align: left;
+  gap: 14px;
+}
+
+.auth-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.senior-stats-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.senior-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9999px;
+  background: #161b26;
+  border: 1px solid #262e3d;
+  color: #cbd5e1;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.senior-stat-chip:hover,
+.senior-stat-chip.active {
+  border-color: #3b82f6;
+  background: rgba(37, 99, 235, 0.15);
+  color: #ffffff;
+}
+
+.senior-chip-name {
+  font-weight: 600;
+}
+
+.senior-chip-counts {
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.senior-name-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: rgba(59, 130, 246, 0.12);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.senior-mgmt-panel {
+  background: #111520;
+  border: 1px solid #262e3d;
+  border-radius: 14px;
+  padding: 18px;
+  margin-bottom: 20px;
+}
+
+.senior-mgmt-header {
+  margin-bottom: 14px;
+}
+
+.senior-mgmt-title {
+  margin: 0 0 4px 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.senior-mgmt-subtitle {
+  margin: 0;
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.senior-create-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.senior-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.senior-create-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.senior-accounts-table-wrap {
+  margin-top: 10px;
+}
+
+.senior-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.senior-inline-modal {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #171c2b;
+  border: 1px solid #3b82f6;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.senior-inline-modal h3 {
+  margin: 0;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+.senior-inline-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
