@@ -1966,6 +1966,15 @@ body.modal-open {
   color: #cbd5e1;
 }
 
+.submitted-pt-row span:not(.bullet) {
+  white-space: pre-wrap;
+}
+
+.submitted-pt-spacer {
+  height: 10px;
+  flex-shrink: 0;
+}
+
 .submitted-pt-row .bullet {
   color: #3b82f6;
   font-size: 15px;

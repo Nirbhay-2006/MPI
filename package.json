@@ -24,6 +24,8 @@
     "@angular/router": "^22.2.0",
     "@emailjs/browser": "^5.0.3",
     "@netlify/blobs": "^11.1.9",
+    "dotenv": "^18.0.10",
+    "mongodb": "^7.9.1",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^6.5.438",
     "rxjs": "~7.8.0",

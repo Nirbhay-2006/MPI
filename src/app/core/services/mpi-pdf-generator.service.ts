@@ -7,6 +7,7 @@ export interface PreparedPdfPoint {
   text: string;
   wrapped: string[];
   height: number;
+  isBlank?: boolean;
 }
 
 @Injectable({
@@ -24,19 +25,33 @@ export class MpiPdfGeneratorService {
     const fontBold = await doc.embedFont(StandardFonts.HelveticaBold);
     const fontItalic = await doc.embedFont(StandardFonts.HelveticaOblique);
 
-    const rawPoints = (request.points || '')
-      .split(/\r?\n/)
-      .map(p => p.trim())
-      .filter(p => p.length > 0);
+    const normalizedLines = (request.points || '').replace(/\r\n/g, '\n').split('\n');
+    while (normalizedLines.length > 0 && normalizedLines[0].trim().length === 0) {
+      normalizedLines.shift();
+    }
+    while (normalizedLines.length > 0 && normalizedLines[normalizedLines.length - 1].trim().length === 0) {
+      normalizedLines.pop();
+    }
 
     const pointMaxW = 595.28 - 20 * 2 - 28; // contentWidth - 28 = 527.28 pt
     const preparedPoints: PreparedPdfPoint[] = [];
 
     let ptIdx = 0;
-    for (const raw of rawPoints) {
+    for (const raw of normalizedLines) {
+      if (raw.trim().length === 0) {
+        preparedPoints.push({
+          index: ptIdx++,
+          text: '',
+          wrapped: [],
+          height: 11.5,
+          isBlank: true
+        });
+        continue;
+      }
+
       // Strip any duplicate user-typed bullet or number prefix: "1. ", "1) ", "- ", "• ", "* ", "1: "
-      const clean = raw.replace(/^(\d+[\.\)\-:]|\*|\-|•|▪|–)\s*/, '').trim();
-      if (!clean) continue;
+      const clean = raw.replace(/^\s*(\d+[\.\)\-:]|\*|\-|•|▪|–)\s*/, '').replace(/\s+$/, '');
+      if (!clean.trim()) continue;
       const wrapped = this.splitIntoLines(clean, fontRegular, 8.5, pointMaxW);
       // Height = wrapped lines * line height (11.5) + point bottom gap (3.5)
       const height = wrapped.length * 11.5 + 3.5;
@@ -215,6 +230,11 @@ export class MpiPdfGeneratorService {
 
       for (const pt of points) {
         if (pY < pointsBoxY + 12) break;
+
+        if (pt.isBlank) {
+          pY -= pt.height;
+          continue;
+        }
 
         // Draw crisp circular bullet point in blueDark
         page.drawCircle({
@@ -593,6 +613,11 @@ export class MpiPdfGeneratorService {
     for (const pt of points) {
       if (pY < boxY + 12) break;
 
+      if (pt.isBlank) {
+        pY -= pt.height;
+        continue;
+      }
+
       // Draw crisp circular bullet point in blueDark
       page.drawCircle({
         x: bulletX,
@@ -638,23 +663,23 @@ export class MpiPdfGeneratorService {
   }
 
   private splitIntoLines(text: string, font: PDFFont, fontSize: number, maxWidth: number): string[] {
-    const words = text.split(/\s+/);
+    const words = text.split(' ');
     const lines: string[] = [];
-    let currentLine = '';
+    let currentLine: string | null = null;
 
     for (const word of words) {
-      const testLine = currentLine ? `${currentLine} ${word}` : word;
+      const testLine: string = currentLine !== null ? `${currentLine} ${word}` : word;
       const width = font.widthOfTextAtSize(testLine, fontSize);
       if (width <= maxWidth) {
         currentLine = testLine;
       } else {
-        if (currentLine) {
+        if (currentLine !== null) {
           lines.push(currentLine);
         }
         currentLine = word;
       }
     }
-    if (currentLine) {
+    if (currentLine !== null) {
       lines.push(currentLine);
     }
     return lines.length > 0 ? lines : [''];

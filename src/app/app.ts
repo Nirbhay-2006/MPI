@@ -156,16 +156,22 @@ export class App implements OnDestroy {
       return { count: 0, estimatedPages: 0, isFull: false, label: '', badgeClass: '' };
     }
 
-    const lines = raw.split(/\r?\n/).map(p => p.trim()).filter(p => p.length > 0);
-    const count = lines.length;
+    const allLines = raw.split(/\r?\n/);
+    const nonEmptyLines = allLines.map(p => p.trim()).filter(p => p.length > 0);
+    const count = nonEmptyLines.length;
 
     // Line capacity model based on 527pt box width (~105 chars per line):
     // Page 1 has 522pt usable height (~45 lines)
     // Page 2 has 735pt usable height (~64 lines)
     // Total 2 pages = ~109 lines
     let totalLines = 0;
-    for (const pt of lines) {
-      const clean = pt.replace(/^(\d+[\.\)\-:]|\*|\-|•|▪|–)\s*/, '').trim();
+    for (const rawLine of allLines) {
+      const trimmed = rawLine.trim();
+      if (trimmed.length === 0) {
+        totalLines += 1;
+        continue;
+      }
+      const clean = trimmed.replace(/^(\d+[\.\)\-:]|\*|\-|•|▪|–)\s*/, '').trim();
       const ptLines = Math.max(1, Math.ceil(clean.length / 105));
       totalLines += ptLines;
     }
@@ -910,7 +916,7 @@ export class App implements OnDestroy {
   }
 
   cleanPointText(text: string): string {
-    return (text || '').replace(/^(\d+[\.\)\-:]|\*|\-|•|▪|–)\s+/, '').trim();
+    return (text || '').replace(/^\s*(\d+[\.\)\-:]|\*|\-|•|▪|–)\s+/, '').replace(/\s+$/, '');
   }
 
   private getInitialDate(): string {

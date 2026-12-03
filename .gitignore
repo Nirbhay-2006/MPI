@@ -43,6 +43,10 @@ __screenshots__/
 .vercel
 .netlify
 
+# Environment variables
+.env
+.env*.local
+
 # System files
 .DS_Store
 Thumbs.db

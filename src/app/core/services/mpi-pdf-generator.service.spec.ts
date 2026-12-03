@@ -81,4 +81,17 @@ describe('MpiPdfGeneratorService', () => {
     expect(blob.type).toBe('application/pdf');
     expect(blob.size).toBeGreaterThan(1000);
   });
+
+  it('should preserve blank lines and spaces in points when generating PDF', async () => {
+    const req: MPISheetRequest = {
+      employeeName: 'Eve Spacer',
+      date: '2026-11-01',
+      points: 'First   point\n\nSecond point\n\n\nThird point'
+    };
+
+    const bytes = await service.generatePdfBytes(req);
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getPageCount()).toBe(1);
+    expect(bytes.length).toBeGreaterThan(1000);
+  });
 });
