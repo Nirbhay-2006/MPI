@@ -856,30 +856,38 @@ export class App implements OnDestroy {
     });
   }
 
-  previewRecordPdf(record: SheetRecord): void {
+  private populateFormFromRecord(record: SheetRecord): void {
+    this.cleanUpPdfUrl();
     this.employeeName.set(record.employeeName);
     this.monthYear.set(record.monthYear);
     this.points.set(record.points);
     this.extraCurricularActivity.set(record.extraCurricularActivity || '');
-    this.seniorReview.set(this.reviewEditingLeadComments() || record.teamLeadReview || '');
-    this.seniorRating.set(this.reviewEditingLeadRating() ?? record.teamLeadRating ?? null);
-    this.hrReview.set(this.reviewEditingHrComments() || record.hrReview || '');
-    this.hrRating.set(this.reviewEditingHrRating() ?? record.hrRating ?? null);
 
+    const tlSelected = this.selectedRecord();
+    const isSameTlRecord =
+      !!tlSelected &&
+      tlSelected.employeeName === record.employeeName &&
+      tlSelected.monthYear === record.monthYear;
+    const hrSelected = this.selectedHrRecord();
+    const isSameHrRecord =
+      !!hrSelected &&
+      hrSelected.employeeName === record.employeeName &&
+      hrSelected.monthYear === record.monthYear;
+
+    this.seniorReview.set(isSameTlRecord ? (this.reviewEditingLeadComments() || record.teamLeadReview || '') : (record.teamLeadReview || ''));
+    this.seniorRating.set(isSameTlRecord ? (this.reviewEditingLeadRating() ?? record.teamLeadRating ?? null) : (record.teamLeadRating ?? null));
+    this.hrReview.set(isSameHrRecord ? (this.hrEditingComments() || record.hrReview || '') : (record.hrReview || ''));
+    this.hrRating.set(isSameHrRecord ? (this.hrEditingRating() ?? record.hrRating ?? null) : (record.hrRating ?? null));
+  }
+
+  previewRecordPdf(record: SheetRecord): void {
+    this.populateFormFromRecord(record);
     this.onPreviewPdf();
   }
 
   downloadRecordPdf(record: SheetRecord): void {
-    this.employeeName.set(record.employeeName);
-    this.monthYear.set(record.monthYear);
-    this.points.set(record.points);
-    this.extraCurricularActivity.set(record.extraCurricularActivity || '');
-    this.seniorReview.set(this.reviewEditingLeadComments() || record.teamLeadReview || '');
-    this.seniorRating.set(this.reviewEditingLeadRating() ?? record.teamLeadRating ?? null);
-    this.hrReview.set(this.reviewEditingHrComments() || record.hrReview || '');
-    this.hrRating.set(this.reviewEditingHrRating() ?? record.hrRating ?? null);
-
-    this.onDownloadPdf();
+    this.populateFormFromRecord(record);
+    this.onDownloadPdf(false);
   }
 
   refreshRecords(): void {
@@ -972,9 +980,9 @@ export class App implements OnDestroy {
     };
   }
 
-  onDownloadPdf(): void {
+  onDownloadPdf(useCachedPreview = false): void {
     const filename = this.targetFilename();
-    const rawUrl = this.pdfRawUrl();
+    const rawUrl = useCachedPreview ? this.pdfRawUrl() : null;
 
     if (rawUrl) {
       const link = document.createElement('a');

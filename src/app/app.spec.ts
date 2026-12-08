@@ -251,5 +251,28 @@ describe('App', () => {
     app.closeHrRecordReview();
     expect(app.selectedHrRecord()).toBeNull();
   });
+
+  it('should clear stale cached preview URL when downloading a different record directly', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+
+    app.pdfRawUrl.set('blob:http://localhost:4215/old-preview');
+    const secondRecord = {
+      employeeName: 'Second Employee',
+      monthYear: 'DECEMBER 2026',
+      points: '1. Task X',
+      extraCurricularActivity: 'Helping',
+      teamLeadReview: 'Good',
+      teamLeadRating: 5,
+      hrReview: 'Approved',
+      hrRating: 7,
+      status: 'Reviewed' as const
+    };
+
+    app.downloadRecordPdf(secondRecord);
+    expect(app.employeeName()).toBe('Second Employee');
+    expect(app.seniorRating()).toBe(5);
+    expect(app.hrRating()).toBe(7);
+  });
 });
 

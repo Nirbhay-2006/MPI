@@ -363,18 +363,6 @@ export class MpiPdfGeneratorService {
       color: rgb(1, 1, 1)
     });
 
-    if (request.hrRating !== undefined && request.hrRating !== null && request.hrRating !== '') {
-      const ratingStr = String(request.hrRating);
-      const rw = fontBold.widthOfTextAtSize(ratingStr, 10);
-      page.drawText(ratingStr, {
-        x: boxX + (boxW - rw) / 2,
-        y: boxY + 3.5,
-        size: 10,
-        font: fontBold,
-        color: textDark
-      });
-    }
-
     if (request.seniorRating !== undefined && request.seniorRating !== null && request.seniorRating !== '') {
       const ratingStr = String(request.seniorRating);
       const rw = fontBold.widthOfTextAtSize(ratingStr, 10);
